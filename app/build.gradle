@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.talk.saheli'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.talk.saheli'
+        minSdk 21
+        targetSdk 34
+        versionCode 3
+        versionName '3.0'
+    }
+    // Same key on every build, so a new APK installs over the old one
+    signingConfigs { debug { storeFile file('debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
+}

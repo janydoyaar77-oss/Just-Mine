@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Saheli</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#eef2f1;color:#142220}
+header{background:#0f766e;color:#fff;padding:12px;display:flex;align-items:center;gap:8px}
+header div{flex:1;min-width:0}header b{font-size:18px}header small{display:block;opacity:.85}
+button{border:0;border-radius:18px;padding:9px 12px;background:#fff;color:#0f766e;font-weight:bold;font-size:13px}
+#chat{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:82%;padding:10px 13px;border-radius:16px;background:#fff;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:#c9efe6}
+form{display:flex;gap:8px;padding:10px;background:#fff}
+select{padding:10px;font-size:15px}#panel>*{flex-shrink:0}#panel input[type=checkbox]{width:auto}
+input{flex:1;min-width:0;border:1px solid #bbcbc7;border-radius:20px;padding:11px 14px;font-size:16px}
+form button{background:#0f766e;color:#fff}
+#panel{position:fixed;inset:0;background:#fff;padding:16px;overflow-y:auto;display:none;flex-direction:column;gap:10px}
+#panel input{flex:none;width:100%}
+.row{display:flex;gap:8px;align-items:center;border-bottom:1px solid #ddd;padding:8px 0}.row span{flex:1;overflow-wrap:anywhere}
+.dark{background:#0f766e;color:#fff}
+</style></head><body>
+<header><div><b id="title"></b><small id="status">saved replies</small></div>
+<button id="voice"></button><button id="teach">Sikhao</button><button id="clear">Saaf</button></header>
+<main id="chat"></main>
+<form id="send"><input id="text" placeholder="Message likho..." autocomplete="off"><button>Bhejo</button><button type="button" id="mic">🎤 Bolo</button></form>
+<section id="panel">
+<button class="dark" id="close">Wapas chat par</button>
+<label>Us ka naam</label><input id="bot" maxlength="20">
+<label>Aap ka naam</label><input id="name" maxlength="20">
+<label><input type="checkbox" id="loop"> Lagatar baat (jawab ke baad mic khud khule)</label>
+<b>Awaz ki type</b>
+<select id="pick"></select>
+<label>Awaz patli / bhari <input type="range" id="pitch" min="0.7" max="1.5" step="0.05"></label>
+<label>Bolne ki raftar <input type="range" id="rate" min="0.6" max="1.4" step="0.05"></label>
+<button class="dark" id="test">Awaz suno</button>
+<b>Naya jawab sikhao</b>
+<input id="q" placeholder="Aap kya poochoge? (e.g. cricket dekhte ho)">
+<button id="qmic" class="dark">🎤 Sawal bol kar likho</button>
+<input id="a" placeholder="Woh kya jawab de?">
+<button class="dark" id="add">Save karo</button>
+<div id="list"></div>
+<b>Asli awaz lagao</b>
+<small>Har jawab ke liye recording ya voice note chunein. Sirf us ki awaz lagayein jis ne ijazat di ho.</small>
+<button id="bulk" class="dark">Poora voice pack lagao (aik saath files)</button>
+<small>File ka naam number se shuru ho: 1.ogg, 2.m4a ... Number neeche list mein likhe hain.</small>
+<input type="file" id="file" accept="audio/*" hidden>
+<input type="file" id="pack" accept="audio/*" multiple hidden>
+<div id="clips"></div>
+</section>
+<script src="replies.js"></script><script src="more.js"></script><script src="brain.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+function load(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+let custom=load('custom',[]),log=load('log',[]),bot=load('bot','Sana'),me=load('name',''),voice=load('voice',true);
+function bubble(t,mine){const d=document.createElement('div');d.className='m'+(mine?' me':'');d.textContent=t;$('chat').appendChild(d);$('chat').scrollTop=1e9}
+function add(t,mine){bubble(t,mine);log.push([t,mine]);log=log.slice(-100);save('log',log)}
+function fill(s){return s.replace(/\{name\}/g,me).replace(/\{bot\}/g,bot).replace(/ +([!?.,।])/g,'$1').replace(/  +/g,' ')}
+let loop=load('loop',false),opt=load('opt',{v:'',p:1.05,r:0.95}),lang='hi-IN',target='chat',player=null;
+// recorded awazein phone mein save hoti hain (IndexedDB)
+const db=new Promise((ok,no)=>{const q=indexedDB.open('saheli',1);q.onupgradeneeded=()=>q.result.createObjectStore('clips');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+async function clip(mode,fn){const d=await db;return new Promise((ok,no)=>{const t=d.transaction('clips',mode),q=fn(t.objectStore('clips'));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})}
+function quiet(){if(player){player.pause();player=null}if(window.AndroidVoice)AndroidVoice.stop();else if(window.speechSynthesis)speechSynthesis.cancel()}
+function listen(to){quiet();target=to||'chat';if(window.AndroidVoice)AndroidVoice.listen(lang);else noMic()}
+function noMic(){alert('Is phone mein voice typing nahi mili. Google app install ya update karein.')}
+function heard(t){if(!t)return;if(target==='q'){$('q').value=t;return}$('text').value=t;$('send').requestSubmit()}
+let bye=false;
+function spoken(){if(bye){bye=false;return}if(loop&&voice&&$('panel').style.display!=='flex')listen()}
+function tune(){if(window.AndroidVoice)AndroidVoice.settings(opt.v,Number(opt.p),Number(opt.r))}
+// pehle asli recording, na ho to phone ki awaz
+async function speak(r,h,key){if(!voice)return;quiet();
+  let blob;try{if(key)blob=await clip('readonly',s=>s.get(key))}catch(e){}
+  if(blob){const a=player=new Audio(URL.createObjectURL(blob));a.onended=spoken;a.play().catch(()=>tts(r,h));return}
+  tts(r,h)}
+function tts(r,h){tune();
+  if(window.AndroidVoice)AndroidVoice.speak(r,h);
+  else if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(r);u.pitch=Number(opt.p);u.rate=Number(opt.r);u.onend=spoken;speechSynthesis.speak(u)}}
+let chosenKey='';
+function keys(){return [...new Set([...REPLIES.flatMap(g=>g.r),...Object.values(ASK).flat(),...UNKNOWN].map(x=>x[0]).concat(custom.map(c=>c.a)))]}
+$('bulk').onclick=()=>{$('pack').value='';$('pack').click()};
+$('pack').onchange=async()=>{const all=keys();let ok=0,bad=0;
+  for(const f of $('pack').files){const n=parseInt(f.name,10),k=all[n-1];
+    if(!k){bad++;continue}try{await clip('readwrite',s=>s.put(f,k));ok++}catch(e){bad++}}
+  await clips();alert(ok+' awazein lag gayin'+(bad?', '+bad+' files nahi lagin (naam number se shuru karein)':''))};
+async function clips(){let have=[];try{have=await clip('readonly',s=>s.getAllKeys())}catch(e){}
+  const all=keys();
+  $('clips').textContent='';all.forEach(k=>{const d=document.createElement('div');d.className='row';
+    const s=document.createElement('span');s.textContent=(have.includes(k)?'✅ ':'')+(all.indexOf(k)+1)+'. '+k;d.append(s);
+    const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.className='dark';b.onclick=f;d.append(b)};
+    if(have.includes(k)){btn('▶',()=>{quiet();clip('readonly',s=>s.get(k)).then(x=>{player=new Audio(URL.createObjectURL(x));player.play()})});
+      btn('Hatao',()=>clip('readwrite',s=>s.delete(k)).then(clips))}
+    else btn('Awaz lagao',()=>{chosenKey=k;$('file').value='';$('file').click()});
+    $('clips').appendChild(d)})}
+$('file').onchange=()=>{const f=$('file').files[0];if(f&&chosenKey)clip('readwrite',s=>s.put(f,chosenKey)).then(clips).catch(()=>alert('Awaz save nahi hui'))};
+function voices(){let v=[];try{v=window.AndroidVoice?JSON.parse(AndroidVoice.voices()):[]}catch(e){}
+  $('pick').textContent='';[''].concat(v.sort()).forEach((n,i)=>$('pick').add(new Option(n?'Awaz '+i+' ('+n+')':'Phone ki default awaz',n)));$('pick').value=opt.v}
+function readOpt(){opt={v:$('pick').value,p:$('pitch').value,r:$('rate').value};save('opt',opt)}
+$('pick').onchange=$('pitch').onchange=$('rate').onchange=readOpt;
+$('test').onclick=()=>{readOpt();quiet();const on=loop;loop=false;tts('Assalam o alaikum, main theek hun. Tum batao?','अस्सलाम वालेकुम, मैं ठीक हूँ। तुम बताओ?');loop=on};
+$('loop').onchange=()=>{loop=$('loop').checked;save('loop',loop)};
+$('mic').onclick=()=>listen('chat');
+$('qmic').onclick=()=>listen('q');
+let timer;
+$('send').onsubmit=e=>{e.preventDefault();const t=$('text').value.trim();if(!t)return;$('text').value='';add(t,true);
+  let r;const n=t.match(/^\s*(?:mera|mara)\s+na+m\s+(\S+(?:\s+\S+)?)\s+(?:hai|hy|he|h)\s*[.!]*$/i);
+  if(n&&!/^(kya|kia)$/i.test(n[1])){me=n[1];save('name',me);r=['Acha naam hai, {name}!','अच्छा नाम है, {name}!']}
+  else r=findReply(t,custom,UNKNOWN);
+  $('status').textContent='likh rahi hai...';clearTimeout(timer);
+  timer=setTimeout(()=>{const a=fill(r[0]);add(a,false);$('status').textContent='saved replies';
+    bye=/^(allah hafiz|shab bakhair)/i.test(a);speak(a,fill(r[1]),r[0])},700)};
+function header(){$('title').textContent=bot;$('voice').textContent=voice?'Awaz on':'Awaz off'}
+$('voice').onclick=()=>{voice=!voice;save('voice',voice);header();if(!voice)quiet()};
+function list(){$('list').textContent='';custom.forEach((c,i)=>{const d=document.createElement('div');d.className='row';
+  const s=document.createElement('span');s.textContent=c.q+'  →  '+c.a;const b=document.createElement('button');b.textContent='Hatao';
+  b.onclick=()=>{custom.splice(i,1);save('custom',custom);list()};d.append(s,b);$('list').appendChild(d)})}
+$('teach').onclick=()=>{quiet();voices();$('loop').checked=loop;$('pitch').value=opt.p;$('rate').value=opt.r;clips();$('bot').value=bot;$('name').value=me;list();$('panel').style.display='flex'};
+$('close').onclick=()=>{bot=$('bot').value.trim()||'Sana';me=$('name').value.trim();save('bot',bot);save('name',me);header();$('panel').style.display='none'};
+$('add').onclick=()=>{const q=$('q').value.trim(),a=$('a').value.trim();if(!words(q).length||!a){alert('Dono khanay bharo');return}
+  custom=custom.filter(c=>words(c.q).join(' ')!==words(q).join(' '));custom.push({q,a});save('custom',custom);$('q').value=$('a').value='';list();clips()};
+$('clear').onclick=()=>{if(confirm('Poori chat mita dein?')){log=[];save('log',log);$('chat').textContent=''}};
+tune();header();log.forEach(m=>bubble(m[0],m[1]));
+if(!log.length)add('Assalam o alaikum! Kaise ho?',false);
+</script></body></html>
